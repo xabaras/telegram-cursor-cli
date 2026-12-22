@@ -2,7 +2,7 @@
  * Tests for RepoPicker
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { RepoPicker, type RepoPickerOptions } from './repo-picker.js';
 import { mkdtempSync, mkdirSync, rmdirSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -50,6 +50,17 @@ describe('RepoPicker', () => {
 
     const localItems = result.items.filter((i) => i.type === 'local');
     expect(localItems.length).toBeGreaterThanOrEqual(2);
+    expect(localItems[0]?.path).toBe(tempDir);
+  });
+
+  it('includes the workspace root itself', async () => {
+    mkdirSync(resolve(tempDir, 'project-a'), { recursive: true });
+
+    const picker = new RepoPicker(options);
+    const items = await picker.buildLocalItems();
+
+    expect(items[0]?.path).toBe(resolve(tempDir));
+    expect(items.some((i) => i.path === resolve(tempDir, 'project-a'))).toBe(true);
   });
 
   it('should deduplicate by path', async () => {

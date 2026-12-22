@@ -76,6 +76,14 @@ export async function registerRoutes(
     const items: Array<{ name: string; path: string; isGitRepo: boolean }> = [];
 
     try {
+      if (existsSync(config.workspaceRoot)) {
+        const rootName = config.workspaceRoot.split(/[/\\]/).filter(Boolean).pop() || config.workspaceRoot;
+        items.push({
+          name: rootName,
+          path: config.workspaceRoot,
+          isGitRepo: existsSync(join(config.workspaceRoot, '.git')),
+        });
+      }
       const entries = await readdir(config.workspaceRoot, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isDirectory() && !entry.name.startsWith('.')) {

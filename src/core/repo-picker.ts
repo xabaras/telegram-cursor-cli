@@ -3,7 +3,7 @@
  * Deduplicates local and GitHub repositories with intelligent matching
  */
 
-import { resolve } from 'path';
+import { basename, resolve } from 'path';
 import { readdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import type { AppConfig } from '../models/types.js';
@@ -107,6 +107,25 @@ export class RepoPicker {
     seenNames: Set<string>,
     localByName: Map<string, string>
   ): Promise<void> {
+    // 0. Include workspace_root itself (e.g. home), not only its child folders
+    const rootRaw = this.options.workspaceRoot?.trim();
+    const rootPath = rootRaw ? resolve(rootRaw) : '';
+    if (rootPath && existsSync(rootPath) && !seenPaths.has(rootPath)) {
+      const rootName = basename(rootPath) || rootPath;
+      seenPaths.add(rootPath);
+      seenNames.add(rootName);
+      localByName.set(rootName, rootPath);
+      items.push({
+        id: 'local-ws-root',
+        type: 'local',
+        label: `local-${rootName}`,
+        path: rootPath,
+        nameWithOwner: null,
+        description: '',
+        isCloned: true,
+      });
+    }
+
     // 1. Add configured repos first
     for (const repo of this.options.repos) {
       if (!existsSync(repo.path)) continue;
