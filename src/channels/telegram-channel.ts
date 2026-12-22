@@ -818,6 +818,7 @@ export class TelegramChannel implements Channel {
           return;
         }
         await ctx.answerCbQuery('Creating CLI chat…');
+        await this.sendMessage(chatId, `Creating CLI chat in \`${paths[index]}\`…`);
         await this.createAndAttachCliChat(chatId, paths[index]);
         return;
       }

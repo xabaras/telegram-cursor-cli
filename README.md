@@ -4,7 +4,7 @@ Fork of [sanjaysingh/cursor-cp](https://github.com/sanjaysingh/cursor-cp) focuse
 
 It still ships the original **web dashboard**, **REST API**, and **Telegram SDK sessions** inherited from Sanjay Singh’s Cursor Control Plane, but active development targets the CLI bridge. Those inherited surfaces are kept working as-is and are **not** expected to receive further feature updates in this fork.
 
-**Current version: 0.7.0** · CLI command remains `cursor-cp` · GitHub repo: [xabaras/telegram-cursor-cli](https://github.com/xabaras/telegram-cursor-cli)
+**Current version: 0.7.1** · CLI command remains `cursor-cp` · GitHub repo: [xabaras/telegram-cursor-cli](https://github.com/xabaras/telegram-cursor-cli)
 
 [![CI](https://github.com/xabaras/telegram-cursor-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/xabaras/telegram-cursor-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -54,14 +54,14 @@ and future work — is the CLI bridge, not extending those inherited features.
 
 ## Cursor CLI bridge
 
-Requires the [Cursor CLI](https://cursor.com/docs/cli) (`agent`) installed and authenticated on the same machine as the daemon.
+Requires a local `agent` CLI installed and authenticated on the same machine as the daemon: [Cursor CLI](https://cursor.com/docs/cli) or Grok Build (`agent` pointing at Grok).
 
 Enable in `~/cursor-cp/config.yaml`:
 
 ```yaml
 cli_bridge:
   enabled: true
-  agent_bin: agent          # or absolute path, e.g. ~/.local/bin/agent
+  agent_bin: agent          # Cursor CLI or Grok Build; absolute path recommended
   chats_root: ~/.cursor/chats
   force: true               # --force / no interactive tool approvals
   trust: true
@@ -104,7 +104,7 @@ Then restart the daemon (`cursor-cp daemon restart`).
 |---------|-------------|
 | `/cli` | List and attach a CLI chat (filtered by `workspace_root` when enabled; 20 per page) |
 | `/cli all` | List all CLI chats, paged (chats run in a temp dir are hidden) |
-| `/cli new` | Create and attach a new CLI chat |
+| `/cli new` | Create and attach a new CLI chat. After Cursor CLI became Grok Build, `agent` no longer has `create-chat`, so Grok opens a short headless session. Cursor CLI still uses `create-chat`. |
 | `/cli cwd` | Change workspace for the attached CLI chat (aliases: `workspace`, `workdir`) |
 | `/cli model` | Pick model for the attached CLI chat (Auto or a listed model) |
 | `/cli mode [agent\|plan\|ask]` | Show or set CLI execution mode (persisted with the attach) |
@@ -461,7 +461,7 @@ All endpoints are served under the `/api` prefix.
 
 ```http
 GET /api/health
-# → { "status": "ok", "version": "0.7.0" }
+# → { "status": "ok", "version": "0.7.1" }
 GET /api/dashboard-config
 # → { "web_channel_key": "web:default", "workspace_root": "...", "default_model": "...", "max_sessions": 5 }
 ```
@@ -533,6 +533,10 @@ Only users listed in `channels.telegram.allowed_user_ids` are allowed to interac
 
 ## Changelog
 
+### 0.7.1 — 2026-12-22
+
+- `/cli new` was updated after Cursor CLI became Grok Build: `agent` has no `create-chat`, so the bridge opens a short headless session. Cursor CLI still uses `create-chat`.
+
 ### 0.7.0 — 2026-12-21
 
 - After a CLI run, deliverable files cited in the reply (images, videos, documents) are sent to Telegram. The path hint is added automatically. SDK sessions stay text-only. If that CLI chat is not attached, the files wait until you re-attach it.
@@ -540,10 +544,6 @@ Only users listed in `channels.telegram.allowed_user_ids` are allowed to interac
 ### 0.6.6 — 2026-11-28
 
 - Telegram launch retries with backoff after boot-time DNS failures, so a Mac reboot no longer leaves the bot silent until a manual restart.
-
-### 0.6.5 — 2026-11-28
-
-- Remove unused imports in `cli-bridge-helpers.test.ts` so the CI lint job passes.
 
 
 For the full changes history see [CHANGELOG.md](CHANGELOG.md).
@@ -565,7 +565,9 @@ cursor-cp setup
 gh auth login
 ```
 
-**CLI bridge: `agent` not found** — Install the Cursor CLI and set `cli_bridge.agent_bin` to its absolute path.
+**CLI bridge: `agent` not found** — Install Cursor CLI or Grok Build and set `cli_bridge.agent_bin` to its absolute path.
+
+**CLI bridge: `/cli new` times out** — After Cursor CLI became Grok Build, `agent` has no `create-chat`. Upgrade to 0.7.1. Confirm `cli_bridge.agent_bin` points at the same binary used for CLI runs.
 
 **CLI bridge: wrong chats listed** — Set `workspace_root` and keep `cli_bridge.filter_by_workspace_root: true`, or use `/cli all`.
 
