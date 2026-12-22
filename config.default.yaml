@@ -46,3 +46,5 @@ cli_bridge:
   stream_edit_interval_ms: 1200
   # After live stream edits, delete preview and sendMessage so Telegram notifies
   notify_on_complete: true
+  # After a CLI run, send cited images/videos/documents. Off-attach files wait until re-attach.
+  send_output_files: true

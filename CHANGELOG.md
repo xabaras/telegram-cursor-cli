@@ -5,6 +5,13 @@ All notable changes to this fork are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] — 2026-12-21
+
+### Added
+- After a CLI run, the Telegram bridge sends deliverable files cited in the final reply (images, videos, audio, PDF and other documents). Files larger than 50 MB are not uploaded; the local path is reported instead.
+- If that CLI chat is not attached when the run finishes, the files are held and sent only after you re-attach (**Switch to …** or the `/cli` picker), so they do not appear while you are working in another chat.
+- `cli_bridge.send_output_files` (default `true`) turns this off. The bridge appends a hint asking for each absolute path on its own line. SDK sessions stay text-only.
+
 ## [0.6.6] — 2026-11-28
 
 ### Fixed

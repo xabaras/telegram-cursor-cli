@@ -2,7 +2,7 @@
  * Telegram Bot Channel using Telegraf
  */
 
-import { Telegraf, Markup, Context } from 'telegraf';
+import { Telegraf, Markup, Context, Input } from 'telegraf';
 import type { Update } from 'telegraf/types';
 import type { Channel } from './base.js';
 import type { MessageTarget, AppConfig } from '../models/types.js';
@@ -28,6 +28,13 @@ import {
 import { CliJobQueue } from '../core/cli-job-queue.js';
 import { createCliChat } from '../core/cli-create-chat.js';
 import { listCliModels, mapSdkModelIdForCli } from '../core/cli-list-models.js';
+import {
+  CLI_OUTPUT_FILE_HINT,
+  collectCliOutputFiles,
+  refreshCliOutputFile,
+  type CliOutputFile,
+} from '../core/cli-output-files.js';
+import { basename } from 'node:path';
 import { splitPlainText, markdownToTelegram, markdownToTelegramHtml } from '../format/telegram-format.js';
 import { createHash } from 'crypto';
 import { logger } from '../util/logger.js';
@@ -167,6 +174,8 @@ export class TelegramChannel implements Channel {
     string,
     { attach: CliAttach; finalText: string }
   >();
+  /** Files produced off-attach; sent only after re-attaching that CLI chat. */
+  private pendingCliOutputFiles = new Map<string, CliOutputFile[]>();
 
   // Track active sessions per chat
   private activeSessions: Map<string, string> = new Map();
@@ -797,6 +806,7 @@ export class TelegramChannel implements Channel {
         if (finalText.trim()) {
           await this.sendMessage(chatId, finalText);
         }
+        await this.flushPendingCliOutputFiles(chatId, cliChatId);
         return;
       }
 
@@ -886,6 +896,7 @@ export class TelegramChannel implements Channel {
           'Note: runs with --force (no tool approval prompts). /cli mode · /cli model · /cli off',
         { parse_mode: 'Markdown' }
       );
+      await this.flushPendingCliOutputFiles(chatId, chat.chatId);
     });
 
     // Ack quickly; run agent work in background so Telegraf handlerTimeout is not hit.
@@ -1368,11 +1379,16 @@ export class TelegramChannel implements Channel {
       statusMsgId = status.message_id;
 
       const liveAttach = this.cliAttaches.get(telegramChatId);
+      const runCwd = liveAttach?.chatId === attach.chatId ? liveAttach.cwd : attach.cwd;
+      const runStartedAt = this.cliActiveJobs.get(attach.chatId)?.startedAt ?? Date.now();
       const result = await this.cliRunner.run({
         agentBin: this.config.cliBridge.agentBin,
         chatId: attach.chatId,
-        cwd: liveAttach?.chatId === attach.chatId ? liveAttach.cwd : attach.cwd,
-        prompt: text,
+        cwd: runCwd,
+        prompt:
+          this.config.cliBridge.sendOutputFiles !== false
+            ? `${text}\n\n${CLI_OUTPUT_FILE_HINT}`
+            : text,
         mode: liveAttach?.mode ?? attach.mode ?? 'agent',
         model: liveAttach?.chatId === attach.chatId ? liveAttach.model : attach.model,
         force: this.config.cliBridge.force,
@@ -1448,6 +1464,14 @@ export class TelegramChannel implements Channel {
             /* ignore */
           }
         }
+        await this.handleCliOutputFiles(
+          telegramChatId,
+          attach,
+          body,
+          stillAttached,
+          runCwd,
+          runStartedAt
+        );
         logger.info({ ...completeMeta, via: 'notify-send' }, 'CLI print run completed');
         return;
       }
@@ -1458,6 +1482,14 @@ export class TelegramChannel implements Channel {
         truncateTelegram(accumulated || '') === finalPreview ||
         accumulated.trim() === body.trim();
       if (alreadyShown) {
+        await this.handleCliOutputFiles(
+          telegramChatId,
+          attach,
+          body,
+          stillAttached,
+          runCwd,
+          runStartedAt
+        );
         logger.info({ ...completeMeta, via: 'stream-preview' }, 'CLI print run completed');
         return;
       }
@@ -1469,10 +1501,26 @@ export class TelegramChannel implements Channel {
           undefined,
           finalPreview
         );
+        await this.handleCliOutputFiles(
+          telegramChatId,
+          attach,
+          body,
+          stillAttached,
+          runCwd,
+          runStartedAt
+        );
         logger.info({ ...completeMeta, via: 'edit' }, 'CLI print run completed');
         return;
       } catch (err) {
         if (isTelegramMessageNotModified(err)) {
+          await this.handleCliOutputFiles(
+            telegramChatId,
+            attach,
+            body,
+            stillAttached,
+            runCwd,
+            runStartedAt
+          );
           logger.info({ ...completeMeta, via: 'edit-unchanged' }, 'CLI print run completed');
           return;
         }
@@ -1482,6 +1530,14 @@ export class TelegramChannel implements Channel {
         );
       }
       await this.deliverCliCompletion(telegramChatId, attach, finalText, stillAttached);
+      await this.handleCliOutputFiles(
+        telegramChatId,
+        attach,
+        body,
+        stillAttached,
+        runCwd,
+        runStartedAt
+      );
       logger.info({ ...completeMeta, via: 'send' }, 'CLI print run completed');
     } catch (err) {
       logger.error({ err, telegramChatId, cliChatId: attach.chatId }, 'CLI message failed');
@@ -1489,6 +1545,87 @@ export class TelegramChannel implements Channel {
     } finally {
       this.cliActiveJobs.delete(attach.chatId);
       releaseCliChatLock(attach.chatId);
+    }
+  }
+
+  private async handleCliOutputFiles(
+    telegramChatId: string,
+    attach: CliAttach,
+    body: string,
+    stillAttached: boolean,
+    cwd: string,
+    runStartedAt: number
+  ): Promise<void> {
+    if (this.config.cliBridge.sendOutputFiles === false) {
+      this.pendingCliOutputFiles.delete(attach.chatId);
+      return;
+    }
+
+    const files = collectCliOutputFiles(body, { cwd, runStartedAt });
+    if (!stillAttached) {
+      if (files.length > 0) {
+        this.pendingCliOutputFiles.set(attach.chatId, files);
+      } else {
+        this.pendingCliOutputFiles.delete(attach.chatId);
+      }
+      return;
+    }
+
+    this.pendingCliOutputFiles.delete(attach.chatId);
+    await this.sendCliOutputFiles(telegramChatId, files);
+  }
+
+  private async flushPendingCliOutputFiles(
+    telegramChatId: string,
+    cliChatId: string
+  ): Promise<void> {
+    const files = this.pendingCliOutputFiles.get(cliChatId);
+    this.pendingCliOutputFiles.delete(cliChatId);
+    if (!files?.length || this.config.cliBridge.sendOutputFiles === false) return;
+    await this.sendCliOutputFiles(telegramChatId, files);
+  }
+
+  private async sendCliOutputFiles(
+    telegramChatId: string,
+    files: CliOutputFile[]
+  ): Promise<void> {
+    for (const queued of files) {
+      const file = refreshCliOutputFile(queued);
+      if (!file) {
+        await this.sendMessage(
+          telegramChatId,
+          `Could not send file (missing): ${queued.path}`
+        );
+        continue;
+      }
+      if (file.kind === 'too-large') {
+        const mb = (file.size / (1024 * 1024)).toFixed(1);
+        await this.sendMessage(
+          telegramChatId,
+          `File too large for Telegram (${mb} MB, max 50 MB): ${file.path}`
+        );
+        continue;
+      }
+
+      const input = Input.fromLocalFile(file.path);
+      const caption = basename(file.path).slice(0, 1024);
+      try {
+        if (file.kind === 'photo') {
+          await this.bot.telegram.sendPhoto(telegramChatId, input, { caption });
+        } else if (file.kind === 'video') {
+          await this.bot.telegram.sendVideo(telegramChatId, input, { caption });
+        } else if (file.kind === 'audio') {
+          await this.bot.telegram.sendAudio(telegramChatId, input, { caption });
+        } else {
+          await this.bot.telegram.sendDocument(telegramChatId, input, { caption });
+        }
+      } catch (err) {
+        logger.warn({ err, telegramChatId, path: file.path }, 'Could not send CLI output file');
+        await this.sendMessage(
+          telegramChatId,
+          `Could not send file: ${file.path}`
+        );
+      }
     }
   }
 

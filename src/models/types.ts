@@ -100,6 +100,11 @@ export interface CliBridgeConfig {
    * and the final reply is sent as a new message so Telegram can notify.
    */
   notifyOnComplete: boolean;
+  /**
+   * When true (default), after a CLI run the bridge sends deliverable files
+   * cited in the reply. Off-attach files wait until that chat is re-attached.
+   */
+  sendOutputFiles: boolean;
 }
 
 export interface AppConfig {

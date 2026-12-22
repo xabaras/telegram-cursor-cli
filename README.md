@@ -4,7 +4,7 @@ Fork of [sanjaysingh/cursor-cp](https://github.com/sanjaysingh/cursor-cp) focuse
 
 It still ships the original **web dashboard**, **REST API**, and **Telegram SDK sessions** inherited from Sanjay Singh’s Cursor Control Plane, but active development targets the CLI bridge. Those inherited surfaces are kept working as-is and are **not** expected to receive further feature updates in this fork.
 
-**Current version: 0.6.6** · CLI command remains `cursor-cp` · GitHub repo: [xabaras/telegram-cursor-cli](https://github.com/xabaras/telegram-cursor-cli)
+**Current version: 0.7.0** · CLI command remains `cursor-cp` · GitHub repo: [xabaras/telegram-cursor-cli](https://github.com/xabaras/telegram-cursor-cli)
 
 [![CI](https://github.com/xabaras/telegram-cursor-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/xabaras/telegram-cursor-cli/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -69,6 +69,7 @@ cli_bridge:
   timeout_ms: 0             # 0 = no kill; set e.g. 600000 for a hard timeout
   stream_edit_interval_ms: 1200
   notify_on_complete: true  # default; false = edit-only (no Telegram OS notification)
+  send_output_files: true   # default; send cited images/videos/documents after a CLI run
 ```
 
 Then restart the daemon (`cursor-cp daemon restart`).
@@ -89,8 +90,13 @@ Then restart the daemon (`cursor-cp daemon restart`).
 7. `/cli cwd` changes the workspace for the **attached** chat (applies to the next message;
    blocked while that chat has a run in progress).
 8. `/cli model` picks **Auto** or a concrete model for the attached chat (persisted; next messages).
-9. Without a CLI attach, plain text still uses **SDK sessions** (`/sessions`, `/workspaces`, …).
-10. Avoid using the **same** CLI chat in the terminal TUI and Telegram at the same time.
+9. After a CLI run, images, videos, and documents cited in the reply are sent to Telegram
+   (default `send_output_files: true`). The bridge appends a hint asking for each absolute
+   path on its own line; you do not need to request that. This applies only while that
+   CLI chat is attached. SDK sessions stay text-only. If that CLI chat is not attached,
+   the files wait until you switch back (**Switch to …** or the `/cli` picker).
+10. Without a CLI attach, plain text still uses **SDK sessions** (`/sessions`, `/workspaces`, …).
+11. Avoid using the **same** CLI chat in the terminal TUI and Telegram at the same time.
 
 ### Telegram CLI commands
 
@@ -455,7 +461,7 @@ All endpoints are served under the `/api` prefix.
 
 ```http
 GET /api/health
-# → { "status": "ok", "version": "0.6.6" }
+# → { "status": "ok", "version": "0.7.0" }
 GET /api/dashboard-config
 # → { "web_channel_key": "web:default", "workspace_root": "...", "default_model": "...", "max_sessions": 5 }
 ```
@@ -527,6 +533,10 @@ Only users listed in `channels.telegram.allowed_user_ids` are allowed to interac
 
 ## Changelog
 
+### 0.7.0 — 2026-12-21
+
+- After a CLI run, deliverable files cited in the reply (images, videos, documents) are sent to Telegram. The path hint is added automatically. SDK sessions stay text-only. If that CLI chat is not attached, the files wait until you re-attach it.
+
 ### 0.6.6 — 2026-11-28
 
 - Telegram launch retries with backoff after boot-time DNS failures, so a Mac reboot no longer leaves the bot silent until a manual restart.
@@ -535,11 +545,6 @@ Only users listed in `channels.telegram.allowed_user_ids` are allowed to interac
 
 - Remove unused imports in `cli-bridge-helpers.test.ts` so the CI lint job passes.
 
-### 0.6.4 — 2026-11-28
-
-- `/cli new` workspace buttons work again (they answered **Invalid selection**: an unanchored SDK `ws:` handler caught `cli:newws:N`). All callback patterns are now anchored.
-- `/cli` and `/cli all` list every chat, 20 per page with **« Prev** / **Next »** (was capped at 25).
-- Chats run in a temp dir (e.g. scripts calling `agent -p` in `mktemp`) are hidden from the list.
 
 For the full changes history see [CHANGELOG.md](CHANGELOG.md).
 

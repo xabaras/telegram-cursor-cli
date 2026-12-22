@@ -62,6 +62,7 @@ export const RawConfigSchema = z.object({
       timeout_ms: z.number().default(0),
       stream_edit_interval_ms: z.number().default(1200),
       notify_on_complete: z.boolean().default(true),
+      send_output_files: z.boolean().default(true),
     })
     .default({
       enabled: false,
@@ -73,6 +74,7 @@ export const RawConfigSchema = z.object({
       timeout_ms: 0,
       stream_edit_interval_ms: 1200,
       notify_on_complete: true,
+      send_output_files: true,
     }),
 });
 
@@ -186,6 +188,7 @@ function rawToAppConfig(raw: RawConfig): AppConfig {
       timeoutMs: raw.cli_bridge.timeout_ms,
       streamEditIntervalMs: raw.cli_bridge.stream_edit_interval_ms,
       notifyOnComplete: raw.cli_bridge.notify_on_complete,
+      sendOutputFiles: raw.cli_bridge.send_output_files,
     },
   };
 }
